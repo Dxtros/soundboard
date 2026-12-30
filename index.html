@@ -1,0 +1,415 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Soundboard</title>
+<meta name="theme-color" content="#191b1f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Soundboard">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-180.png">
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #191b1f; --raised: #282b31; --line: #3a3e46;
+    --text: #f3f1ea; --muted: #a9adb6; --ink: #16171a;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body {
+    margin: 0; min-height: 100dvh; background: var(--bg); color: var(--text);
+    font: 16px/1.4 ui-rounded, system-ui, sans-serif;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+    -webkit-tap-highlight-color: transparent;
+  }
+  button, input { font: inherit; color: inherit; }
+  button { touch-action: manipulation; cursor: pointer; -webkit-user-select: none; user-select: none; }
+  :focus-visible { outline: 3px solid var(--text); outline-offset: 3px; }
+
+  header { display: flex; align-items: center; gap: 8px; padding: 14px 16px; }
+  h1 { font-size: 22px; margin: 0 auto 0 0; }
+  .btn {
+    min-height: 44px; padding: 0 16px; border-radius: 10px;
+    border: 1px solid var(--line); background: var(--raised); font-weight: 600;
+  }
+  .btn.main { background: var(--text); color: var(--ink); border-color: var(--text); }
+  .btn.danger { color: #ff9a8c; }
+  .btn[aria-pressed="true"] { background: var(--text); color: var(--ink); }
+
+  main { padding: 4px 16px 120px; }
+  .hint {
+    margin: 0 0 16px; padding: 12px 14px; border-radius: 10px;
+    background: var(--raised); color: var(--muted); font-size: 15px;
+  }
+  .hint strong { color: var(--text); }
+  #empty { text-align: center; color: var(--muted); padding: 18vh 24px 0; }
+  #empty p { margin: 0 0 18px; }
+
+  #grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); }
+  .pad {
+    position: relative; overflow: hidden; height: 108px; padding: 10px;
+    border: 0; border-radius: 14px; color: var(--ink); background: var(--c);
+    font-weight: 700; line-height: 1.2; box-shadow: inset 0 -5px 0 rgb(0 0 0 / .2);
+  }
+  .pad:active { transform: translateY(2px); box-shadow: inset 0 -2px 0 rgb(0 0 0 / .2); }
+  .pad span {
+    position: relative; display: -webkit-box; -webkit-line-clamp: 4;
+    -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere;
+  }
+  .pad i {
+    position: absolute; inset: 0; background: rgb(255 255 255 / .45);
+    transform: scaleX(0); transform-origin: left; pointer-events: none;
+  }
+  .editing .pad { outline: 2px dashed var(--text); outline-offset: 2px; }
+
+  .tools { margin-top: 32px; display: flex; flex-wrap: wrap; gap: 8px; }
+  #status { color: var(--muted); font-size: 14px; margin: 14px 0 0; }
+
+  #stop {
+    position: fixed; left: 16px; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom));
+    min-height: 56px; border: 0; border-radius: 14px;
+    background: #ff6b57; color: var(--ink); font-weight: 700; font-size: 18px;
+    box-shadow: 0 6px 24px rgb(0 0 0 / .5);
+  }
+  #toast {
+    position: fixed; left: 16px; right: 16px; top: calc(12px + env(safe-area-inset-top)); z-index: 5;
+    padding: 14px; border-radius: 12px; background: var(--text); color: var(--ink); font-weight: 600;
+  }
+
+  dialog {
+    width: min(420px, calc(100vw - 32px)); padding: 20px; border-radius: 16px;
+    border: 1px solid var(--line); background: var(--bg); color: var(--text);
+  }
+  dialog::backdrop { background: rgb(0 0 0 / .6); }
+  dialog label { display: block; font-weight: 600; margin-bottom: 6px; }
+  dialog input {
+    width: 100%; min-height: 48px; padding: 0 12px; border-radius: 10px;
+    border: 1px solid var(--line); background: var(--raised);
+  }
+  #colors { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0 20px; }
+  #colors button { width: 44px; height: 44px; border-radius: 10px; border: 3px solid transparent; background: var(--c); }
+  #colors button[aria-pressed="true"] { border-color: var(--text); box-shadow: inset 0 0 0 3px var(--bg); }
+  .row { display: flex; gap: 8px; }
+  .row .danger { margin-right: auto; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Soundboard</h1>
+  <button class="btn" id="edit" aria-pressed="false" hidden>Edit</button>
+  <button class="btn main" id="add">Add</button>
+</header>
+
+<main>
+  <p class="hint" id="install" hidden><strong>Add this to your Home Screen first.</strong> Tap Share, then Add to Home Screen, and open it from the icon. Sounds you add here in Safari won't carry over.</p>
+  <p class="hint" id="edit-hint" hidden>Tap a sound to rename, recolor or delete it.</p>
+  <div id="empty" hidden><p>No sounds yet. Add audio files from your phone.</p></div>
+  <div id="grid"></div>
+  <div class="tools">
+    <button class="btn" id="backup" hidden>Back up</button>
+    <button class="btn" id="restore">Restore backup</button>
+  </div>
+  <p id="status"></p>
+</main>
+
+<button id="stop" hidden>Stop all</button>
+<div id="toast" role="status" hidden></div>
+
+<dialog id="editor" aria-label="Edit sound">
+  <form method="dialog">
+    <label for="name">Name</label>
+    <input id="name" maxlength="60" autocomplete="off">
+    <div id="colors" role="group" aria-label="Color"></div>
+    <div class="row">
+      <button class="btn danger" type="button" id="delete">Delete</button>
+      <button class="btn" type="button" id="cancel">Cancel</button>
+      <button class="btn main" type="submit" id="save">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<input type="file" id="audio-files" accept="audio/*,.mp3,.m4a,.wav,.aac,.aif,.aiff,.caf,.flac" multiple hidden>
+<input type="file" id="backup-file" hidden>
+
+<script>
+const $ = id => document.getElementById(id);
+const COLORS = {
+  Yellow: '#ffc94d', Coral: '#ff8f7a', Pink: '#f59ac4', Violet: '#b7a2ff',
+  Blue: '#7dbdff', Teal: '#5fd3c4', Green: '#9bd96b', Sand: '#d9cfb8',
+};
+const PALETTE = Object.values(COLORS);
+
+/* ---------- Storage: one IndexedDB record per sound ---------- */
+let dbPromise;
+function db() {
+  return dbPromise ??= new Promise((resolve, reject) => {
+    const req = indexedDB.open('soundboard', 1);
+    req.onupgradeneeded = () => req.result.createObjectStore('sounds', { keyPath: 'id' });
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+async function store(mode, action) {
+  const tx = (await db()).transaction('sounds', mode);
+  const req = action(tx.objectStore('sounds'));
+  return new Promise((resolve, reject) => {
+    tx.oncomplete = () => resolve(req.result);
+    tx.onerror = tx.onabort = () => reject(tx.error);
+  });
+}
+const getAll = () => store('readonly', s => s.getAll());
+const getOne = id => store('readonly', s => s.get(id));
+const put = sound => store('readwrite', s => s.put(sound));
+const remove = id => store('readwrite', s => s.delete(id));
+
+/* ---------- Audio ---------- */
+// Play even when the ringer switch is on silent (Safari only).
+if (navigator.audioSession) navigator.audioSession.type = 'playback';
+
+let ctx = new AudioContext();
+const decoded = new Map(); // id -> AudioBuffer
+const playing = new Set();
+
+async function wakeAudio() {
+  if (ctx.state === 'running') return;
+  const timeout = new Promise(r => setTimeout(r, 400));
+  await Promise.race([ctx.resume().catch(() => {}), timeout]);
+  // iOS can leave audio stuck after a call or app switch. A new context fixes it.
+  if (ctx.state !== 'running') {
+    ctx.close().catch(() => {});
+    ctx = new AudioContext();
+    ctx.resume().catch(() => {});
+  }
+}
+async function load(id) {
+  if (!decoded.has(id)) {
+    const { data } = await getOne(id);
+    decoded.set(id, await ctx.decodeAudioData(data));
+  }
+  return decoded.get(id);
+}
+async function play(id, pad) {
+  try {
+    await wakeAudio();
+    const buffer = await load(id);
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.connect(ctx.destination);
+    const bar = pad.querySelector('i').animate(
+      [{ transform: 'scaleX(0)' }, { transform: 'scaleX(1)' }], buffer.duration * 1000);
+    const voice = { id, source, bar };
+    source.onended = () => { playing.delete(voice); bar.cancel(); showStop(); };
+    playing.add(voice);
+    source.start();
+    showStop();
+  } catch (err) {
+    console.error(err);
+    toast("Couldn't play that sound.");
+  }
+}
+function stop(id) {
+  for (const v of [...playing]) if (id === undefined || v.id === id) v.source.stop();
+}
+const showStop = () => { $('stop').hidden = playing.size === 0; };
+
+/* ---------- Screen ---------- */
+let sounds = []; // name, color and order only. Audio stays in storage.
+let editing = false;
+let current = null;
+
+let toastTimer;
+function toast(message) {
+  $('toast').textContent = message;
+  $('toast').hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { $('toast').hidden = true; }, 4000);
+}
+function render() {
+  if (!sounds.length) editing = false;
+  document.body.classList.toggle('editing', editing);
+  $('empty').hidden = sounds.length > 0;
+  $('edit').hidden = $('backup').hidden = sounds.length === 0;
+  $('edit').textContent = editing ? 'Done' : 'Edit';
+  $('edit').setAttribute('aria-pressed', editing);
+  $('edit-hint').hidden = !editing;
+  $('grid').replaceChildren(...sounds.map(sound => {
+    const pad = document.createElement('button');
+    pad.className = 'pad';
+    pad.style.setProperty('--c', sound.color);
+    const label = document.createElement('span');
+    label.textContent = sound.name;
+    pad.append(document.createElement('i'), label);
+    pad.onclick = () => editing ? openEditor(sound) : play(sound.id, pad);
+    return pad;
+  }));
+}
+async function refresh() {
+  sounds = (await getAll())
+    .map(({ id, name, color, order, data }) => ({ id, name, color, order, size: data.byteLength }))
+    .sort((a, b) => a.order - b.order);
+  stop();
+  render();
+}
+// Decode short clips ahead of time so the first tap is instant.
+async function preload() {
+  for (const s of [...sounds]) if (s.size < 1_500_000) await load(s.id).catch(() => {});
+}
+
+/* ---------- Add ---------- */
+$('add').onclick = () => $('audio-files').click();
+$('audio-files').onchange = async event => {
+  const files = [...event.target.files];
+  event.target.value = '';
+  let order = Math.max(0, ...sounds.map(s => s.order));
+  const failed = [];
+  let full = false;
+  for (const file of files) {
+    const id = crypto.randomUUID();
+    let data, buffer;
+    try {
+      data = await file.arrayBuffer();
+      buffer = await ctx.decodeAudioData(data.slice(0)); // Decoding empties its input.
+    } catch { failed.push(file.name); continue; }
+    try {
+      order++;
+      await put({
+        id, order, data, type: file.type,
+        name: file.name.replace(/\.[^.]+$/, ''),
+        color: PALETTE[(order - 1) % PALETTE.length],
+      });
+      decoded.set(id, buffer);
+    } catch (err) { console.error(err); full = true; break; }
+  }
+  await refresh();
+  if (full) toast('Not everything was saved. Your phone may be low on storage.');
+  else if (failed.length) toast(`Couldn't read ${failed.join(', ')}. Try MP3, M4A or WAV.`);
+  if (sounds.length) await navigator.storage?.persist?.().catch(() => {});
+  showStatus();
+};
+
+/* ---------- Edit ---------- */
+$('edit').onclick = () => { editing = !editing; render(); };
+for (const [name, color] of Object.entries(COLORS)) {
+  const swatch = document.createElement('button');
+  swatch.type = 'button';
+  swatch.style.setProperty('--c', color);
+  swatch.setAttribute('aria-label', name);
+  swatch.dataset.color = color;
+  swatch.onclick = () => pickColor(color);
+  $('colors').append(swatch);
+}
+let chosenColor;
+function pickColor(color) {
+  chosenColor = color;
+  for (const s of $('colors').children) s.setAttribute('aria-pressed', s.dataset.color === color);
+}
+function openEditor(sound) {
+  current = sound;
+  $('name').value = sound.name;
+  pickColor(sound.color);
+  $('editor').showModal();
+}
+$('cancel').onclick = () => $('editor').close();
+$('editor').querySelector('form').onsubmit = async () => {
+  try {
+    const sound = await getOne(current.id);
+    await put({ ...sound, name: $('name').value.trim() || sound.name, color: chosenColor });
+  } catch { toast("Couldn't save that change."); }
+  refresh();
+};
+$('delete').onclick = async () => {
+  if (!confirm(`Delete "${current.name}"?`)) return;
+  await remove(current.id);
+  decoded.delete(current.id);
+  $('editor').close();
+  refresh();
+};
+$('stop').onclick = () => stop();
+
+/* ---------- Backup ----------
+   File layout: 4-byte header length, JSON header, then each sound's raw audio. */
+let readyBackup = null;
+$('backup').onclick = async () => {
+  try {
+    if (!readyBackup) {
+      const all = await getAll();
+      const header = new TextEncoder().encode(JSON.stringify({
+        app: 'soundboard', version: 1,
+        sounds: all.map(({ data, ...rest }) => ({ ...rest, size: data.byteLength })),
+      }));
+      const length = new DataView(new ArrayBuffer(4));
+      length.setUint32(0, header.length);
+      const day = new Date().toLocaleDateString('en-CA');
+      readyBackup = new File([length.buffer, header, ...all.map(s => s.data)],
+        `soundboard-${day}.soundboard`, { type: 'application/octet-stream' });
+    }
+    if (navigator.canShare?.({ files: [readyBackup] })) {
+      await navigator.share({ files: [readyBackup] });
+    } else {
+      const url = URL.createObjectURL(readyBackup);
+      Object.assign(document.createElement('a'), { href: url, download: readyBackup.name }).click();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    }
+    readyBackup = null;
+  } catch (err) {
+    if (err.name === 'NotAllowedError' && readyBackup) {
+      return toast('Backup is ready. Tap Back up again to save it.');
+    }
+    readyBackup = null;
+    if (err.name !== 'AbortError') toast("Couldn't make the backup.");
+  }
+};
+$('restore').onclick = () => $('backup-file').click();
+$('backup-file').onchange = async event => {
+  const file = event.target.files[0];
+  event.target.value = '';
+  if (!file) return;
+  let restored = 0;
+  try {
+    const size = new DataView(await file.slice(0, 4).arrayBuffer()).getUint32(0);
+    const header = JSON.parse(await file.slice(4, 4 + size).text());
+    if (header.app !== 'soundboard') throw new Error('Wrong file');
+    let offset = 4 + size;
+    if (offset + header.sounds.reduce((n, s) => n + s.size, 0) !== file.size) throw new Error('Incomplete file');
+    for (const { size: bytes, ...sound } of header.sounds) {
+      const data = await file.slice(offset, offset + bytes).arrayBuffer();
+      offset += bytes;
+      await put({ ...sound, data }); // Same id, so restoring twice makes no duplicates.
+      restored++;
+    }
+    toast(`Restored ${restored} ${restored === 1 ? 'sound' : 'sounds'}.`);
+  } catch (err) {
+    console.error(err);
+    toast(restored ? `Only ${restored} sounds were restored. Storage may be full.`
+                   : "That file isn't a complete soundboard backup.");
+  }
+  await refresh();
+  if (sounds.length) await navigator.storage?.persist?.().catch(() => {});
+  showStatus();
+  preload();
+};
+
+/* ---------- Start ---------- */
+let offlineReady = false;
+async function showStatus() {
+  const persisted = await navigator.storage?.persisted?.().catch(() => false);
+  $('status').textContent = [
+    offlineReady ? 'Ready to use offline.' : 'Not saved for offline use yet.',
+    persisted ? 'Storage is protected.' : '',
+  ].join(' ').trim();
+}
+const installed = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
+$('install').hidden = !('standalone' in navigator) || installed;
+
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('sw.js').catch(console.error);
+  navigator.serviceWorker.ready.then(() => { offlineReady = true; showStatus(); });
+}
+refresh().then(preload).catch(err => { console.error(err); toast("Couldn't open your saved sounds."); });
+showStatus();
+</script>
+</body>
+</html>
