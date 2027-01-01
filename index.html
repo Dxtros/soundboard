@@ -166,45 +166,64 @@ const put = sound => store('readwrite', s => s.put(sound));
 const remove = id => store('readwrite', s => s.delete(id));
 
 /* ---------- Audio ---------- */
-// Play even when the ringer switch is on silent (Safari only).
-if (navigator.audioSession) navigator.audioSession.type = 'playback';
-
-let ctx = new AudioContext();
+// iOS cuts off a web app's audio in the background, and may still report it as
+// "running" afterwards. So after any trip to the background, the next tap starts
+// a fresh audio context. It must be created directly in the tap to be allowed.
+let ctx = null;
+let stale = true;
+const decoder = new OfflineAudioContext(1, 1, 48000); // Only decodes, never plays.
 const decoded = new Map(); // id -> AudioBuffer
 const playing = new Set();
 
-async function wakeAudio() {
-  if (ctx.state === 'running') return;
-  const timeout = new Promise(r => setTimeout(r, 400));
-  await Promise.race([ctx.resume().catch(() => {}), timeout]);
-  // iOS can leave audio stuck after a call or app switch. A new context fixes it.
-  if (ctx.state !== 'running') {
-    ctx.close().catch(() => {});
-    ctx = new AudioContext();
-    ctx.resume().catch(() => {});
+document.addEventListener('visibilitychange', () => { if (document.hidden) stale = true; });
+addEventListener('pagehide', () => { stale = true; });
+
+function freshAudio() {
+  for (const v of playing) v.bar.cancel();
+  playing.clear();
+  showStop();
+  ctx?.close().catch(() => {});
+  // Play even when the ringer switch is on silent (Safari only).
+  if (navigator.audioSession) {
+    navigator.audioSession.type = 'auto';
+    navigator.audioSession.type = 'playback';
   }
+  const fresh = ctx = new AudioContext();
+  fresh.onstatechange = () => { if (fresh === ctx && fresh.state === 'interrupted') stale = true; };
+  fresh.resume().catch(() => {});
+  stale = false;
 }
 async function load(id) {
   if (!decoded.has(id)) {
     const { data } = await getOne(id);
-    decoded.set(id, await ctx.decodeAudioData(data));
+    decoded.set(id, await decoder.decodeAudioData(data));
   }
   return decoded.get(id);
 }
-async function play(id, pad) {
+async function play(id, pad, retry = true) {
+  if (!ctx || stale) freshAudio();
+  else if (ctx.state !== 'running') ctx.resume().catch(() => {});
   try {
-    await wakeAudio();
     const buffer = await load(id);
-    const source = ctx.createBufferSource();
+    const used = ctx;
+    const source = used.createBufferSource();
     source.buffer = buffer;
-    source.connect(ctx.destination);
+    source.connect(used.destination);
     const bar = pad.querySelector('i').animate(
       [{ transform: 'scaleX(0)' }, { transform: 'scaleX(1)' }], buffer.duration * 1000);
     const voice = { id, source, bar };
     source.onended = () => { playing.delete(voice); bar.cancel(); showStop(); };
     playing.add(voice);
+    const before = used.currentTime;
     source.start();
     showStop();
+    // If the audio clock hasn't moved, nothing is coming out: restart and replay once.
+    setTimeout(() => {
+      if (used !== ctx || document.hidden || used.currentTime > before) return;
+      freshAudio();
+      if (retry) play(id, pad, false);
+      else { stale = true; toast('Your phone paused the audio. Tap the sound again.'); }
+    }, 700);
   } catch (err) {
     console.error(err);
     toast("Couldn't play that sound.");
@@ -271,7 +290,7 @@ $('audio-files').onchange = async event => {
     let data, buffer;
     try {
       data = await file.arrayBuffer();
-      buffer = await ctx.decodeAudioData(data.slice(0)); // Decoding empties its input.
+      buffer = await decoder.decodeAudioData(data.slice(0)); // Decoding empties its input.
     } catch { failed.push(file.name); continue; }
     try {
       order++;
